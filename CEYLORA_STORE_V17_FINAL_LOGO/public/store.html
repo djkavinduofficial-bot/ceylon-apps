@@ -43,14 +43,14 @@ body{min-height:100vh;display:flex;flex-direction:column}body>main,body>.downloa
     <label class='search'><span class='sr-only'>Search apps</span><input autocomplete='off' id='search' placeholder='Search for apps...' type='search'/><svg aria-hidden='true' fill='none' stroke='currentColor' stroke-linecap='round' stroke-width='2' viewBox='0 0 24 24'><circle cx='11' cy='11' r='7'/><path d='m16 16 4 4'/></svg></label>
     <a class='hero-cta' href='#apps'><span class='hero-cta-icon'>↓</span><span><strong>Explore Ceylora Store</strong><small>Find apps for your device</small></span><span aria-hidden='true'>→</span></a></div>
   </div></section>
-  <section class='wrap catalog' id='apps'><div class='section-head'><div><div class='eyebrow'>DISCOVER SOMETHING NEW</div><h2>Explore Apps</h2><p>Find free downloads and premium apps.</p></div><span aria-live='polite' class='count' id='count'></span></div>
-    <div class='device-grid' aria-label='Browse by device'><button type='button' data-device='Android'><span aria-hidden='true'>▣</span><strong>Android</strong><small>APK &amp; Google Play</small></button><button type='button' data-device='iPhone'><span aria-hidden='true'>▯</span><strong>iPhone</strong><small>iOS Apps</small></button><button type='button' data-device='PC Software'><span aria-hidden='true'>▤</span><strong>PC Software</strong><small>Windows EXE / MSI / ZIP</small></button></div>
+  <section class='wrap catalog' id='apps'><div class='section-head'><div><div class='eyebrow'>DISCOVER SOMETHING NEW</div><h2>Explore Apps</h2><p>Apps will be shown automatically under Android, iPhone and PC Software sections.</p></div><span aria-live='polite' class='count' id='count'></span></div>
+    <div class='device-grid' aria-label='Browse by device'><button type='button' data-device-target='android-section'><span aria-hidden='true'>▣</span><strong>Android</strong><small>APK &amp; Google Play</small></button><button type='button' data-device-target='iphone-section'><span aria-hidden='true'>▯</span><strong>iPhone</strong><small>iOS Apps</small></button><button type='button' data-device-target='pc-section'><span aria-hidden='true'>▤</span><strong>PC Software</strong><small>Windows EXE / MSI / ZIP</small></button></div>
     <div aria-label='Filter apps' class='filters' id='filters'></div>
-    <section aria-labelledby='free-heading' class='price-group free-group' id='free-section'><div class='group-head'><div><div class='eyebrow'>DOWNLOAD FOR FREE</div><h2 id='free-heading'>Free Apps</h2><p>නොමිලේ ලබාගත හැකි Apps</p></div><span class='group-count' id='free-count'></span></div><div class='apps' id='free-grid'></div></section>
-    <section aria-labelledby='paid-heading' class='price-group paid-group' id='paid-section'><div class='group-head'><div><div class='eyebrow'>PREMIUM COLLECTION</div><h2 id='paid-heading'>Paid Apps</h2><p>මුදල් ගෙවා ලබාගත හැකි Apps</p></div><span class='group-count' id='paid-count'></span></div><div class='apps' id='paid-grid'></div></section>
-    <section aria-labelledby='pending-heading' class='price-group' id='pending-section' hidden='hidden'><div class='group-head'><div><h2 id='pending-heading'>Price to be announced</h2><p>Pricing details coming soon.</p></div><span class='group-count' id='pending-count'></span></div><div class='apps' id='pending-grid'></div></section>
+    <section aria-labelledby='android-heading' class='price-group platform-group' id='android-section'><div class='group-head'><div><div class='eyebrow'>ANDROID APPS</div><h2 id='android-heading'>Android</h2><p>APK files and Google Play apps.</p></div><span class='group-count' id='android-count'></span></div><div class='apps' id='android-grid'></div></section>
+    <section aria-labelledby='iphone-heading' class='price-group platform-group' id='iphone-section'><div class='group-head'><div><div class='eyebrow'>IPHONE APPS</div><h2 id='iphone-heading'>iPhone</h2><p>Official iOS apps, App Store and TestFlight links.</p></div><span class='group-count' id='iphone-count'></span></div><div class='apps' id='iphone-grid'></div></section>
+    <section aria-labelledby='pc-heading' class='price-group platform-group' id='pc-section'><div class='group-head'><div><div class='eyebrow'>PC SOFTWARE</div><h2 id='pc-heading'>PC Software</h2><p>Windows EXE, MSI and ZIP installers.</p></div><span class='group-count' id='pc-count'></span></div><div class='apps' id='pc-grid'></div></section>
     <noscript><div class='noscript'>Please enable JavaScript to see the app catalog.</div></noscript>
-    <p class='note'>Choose your platform: Android APK, official iPhone installation links, or Windows PC installers.</p>
+    <p class='note'>When you add a new app in the admin panel and select its platform, it will automatically appear in the correct box on the home page.</p>
   </section>
   <section class='wrap help' id='help'><div class='eyebrow'>Support center</div><h2>Help &amp; support</h2><p>App එකක් Download හෝ Install කිරීමේදී ගැටලුවක් ඇත්නම් WhatsApp හරහා අපව සම්බන්ධ කරගන්න.</p>
     <details><summary>Android App එකක් Install කරන්නේ කොහොමද?</summary><p>Download APK link එක තිබේ නම්, එය භාවිතයෙන් file එක download කරන්න. ඔබ විශ්වාස කරන APK එකක් සඳහා පමණක් Android installation instructions අනුගමනය කරන්න. Google Play link එකක් තිබේ නම් එය භාවිත කරන්න.</p></details>
@@ -93,7 +93,7 @@ const LIVE = __LIVE__;
 
   const categories=['All','Android','iPhone','PC Software','Free','Paid'].concat([...new Set(APPS.map(a=>a.category))]);
   [...new Set(categories)].forEach(function(name){const b=el('button','filter',name);b.type='button';b.setAttribute('aria-pressed','false');b.addEventListener('click',function(){selected=name;render();});filters.appendChild(b);});
-  document.querySelectorAll('[data-device]').forEach(b=>b.addEventListener('click',()=>{selected=b.dataset.device;render();}));
+  document.querySelectorAll('[data-device-target]').forEach(function(b){b.addEventListener('click',function(){const target=document.getElementById(b.dataset.deviceTarget);if(target)target.scrollIntoView({behavior:'smooth',block:'start'});});});
   function matches(a){
     const q=search.value.trim().toLowerCase();
     const hay=[a.name,a.category,a.description,...a.platforms].join(' ').toLowerCase();
@@ -223,23 +223,18 @@ const LIVE = __LIVE__;
     const action=el('a','primary',a.price===0?'View free app':typeof a.price==='number'&&a.price>0?'View paid app':'View app');action.href=appHash(a);bottom.appendChild(action);item.appendChild(bottom);return item;
   }
   function render(){
-    document.querySelectorAll('[data-device]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.device===selected)));
     Array.from(filters.children).forEach(function(b){const active=b.textContent===selected;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
     const visible=APPS.filter(matches);count.textContent=visible.length+' app'+(visible.length===1?'':'s');
-    const free=visible.filter(a=>a.price===0);
-    const paid=visible.filter(a=>typeof a.price==='number'&&a.price>0);
-    const pending=visible.filter(a=>a.price!==0&&!(typeof a.price==='number'&&a.price>0));
     const groups=[
-      {id:'free',items:free,show:selected!=='Paid',empty:'No free apps found. Check back for new releases.'},
-      {id:'paid',items:paid,show:selected!=='Free',empty:'No paid apps found. Try another search or category.'},
-      {id:'pending',items:pending,show:pending.length>0,empty:''}
+      {id:'android',items:visible.filter(a=>a.platforms.includes('Android')),empty:'No Android apps found for the selected filter.'},
+      {id:'iphone',items:visible.filter(a=>a.platforms.includes('iPhone')),empty:'No iPhone apps found for the selected filter.'},
+      {id:'pc',items:visible.filter(a=>a.platforms.includes('PC Software')),empty:'No PC software found for the selected filter.'}
     ];
     groups.forEach(group=>{
       const section=document.getElementById(group.id+'-section');
       const grid=document.getElementById(group.id+'-grid');
       document.getElementById(group.id+'-count').textContent=group.items.length+' app'+(group.items.length===1?'':'s');
-      section.hidden=!group.show;grid.replaceChildren();
-      if(!group.show)return;
+      section.hidden=false;grid.replaceChildren();
       if(!group.items.length){grid.appendChild(el('div','empty',group.empty));return;}
       group.items.forEach(a=>grid.appendChild(card(a)));
     });
@@ -250,5 +245,5 @@ const LIVE = __LIVE__;
 
 </script>
 <script>
-(function(){const bar=document.querySelector('.announcement');const btn=bar.querySelector('.announcement-toggle');btn.addEventListener('click',()=>{const paused=bar.dataset.paused!=='true';bar.dataset.paused=String(paused);btn.textContent=paused?'▶':'Ⅱ';btn.setAttribute('aria-pressed',String(paused));btn.setAttribute('aria-label',paused?'Play announcement':'Pause announcement');});document.querySelectorAll('[data-footer-device]').forEach(a=>a.addEventListener('click',()=>{const b=document.querySelector('[data-device="'+a.dataset.footerDevice+'"]');if(b&&b.getAttribute('aria-pressed')!=='true')b.click();}));})();
+(function(){const bar=document.querySelector('.announcement');const btn=bar.querySelector('.announcement-toggle');btn.addEventListener('click',()=>{const paused=bar.dataset.paused!=='true';bar.dataset.paused=String(paused);btn.textContent=paused?'▶':'Ⅱ';btn.setAttribute('aria-pressed',String(paused));btn.setAttribute('aria-label',paused?'Play announcement':'Pause announcement');});const footerMap={Android:'android-section',iPhone:'iphone-section','PC Software':'pc-section'};document.querySelectorAll('[data-footer-device]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();const target=document.getElementById(footerMap[a.dataset.footerDevice]||'apps');if(target)target.scrollIntoView({behavior:'smooth',block:'start'});}));})();
 </script></body></html>
