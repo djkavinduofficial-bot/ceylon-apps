@@ -1,0 +1,56 @@
+const http=require('node:http'), fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
+const DIR=process.env.DATA_DIR||path.join(__dirname,'data'), DB=path.join(DIR,'store.json');
+fs.mkdirSync(DIR,{recursive:true}); if(!fs.existsSync(DB))fs.copyFileSync(path.join(__dirname,'seed.json'),DB);
+let db=JSON.parse(fs.readFileSync(DB));
+function save(next){fs.writeFileSync(DB+'.tmp',JSON.stringify(next,null,2),{mode:0o600});fs.renameSync(DB+'.tmp',DB);db=next;}
+const sessions=new Map(), attempts=new Map();
+const adminPassword=process.env.ADMIN_PASSWORD||'';
+const production=process.env.NODE_ENV==='production'||!!process.env.RAILWAY_ENVIRONMENT;
+const htmlEsc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const httpsURL=s=>{if(!s)return '';try{let u=new URL(s);if(u.protocol==='https:'&&!u.username&&!u.password)return u.href;}catch{}throw Error('Links must use HTTPS');};
+function out(res,status,body,type='application/json; charset=utf-8'){res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);}
+function auth(req){let token=(req.headers.cookie||'').match(/(?:^|;\s*)cas_session=([a-f0-9]+)/)?.[1];if(!token||!(sessions.get(token)>Date.now()))return null;return token;}
+async function json(req){if(!(req.headers['content-type']||'').startsWith('application/json'))throw Error('JSON required');let bufs=[],size=0;for await(const b of req){size+=b.length;if(size>1024*1024)throw Error('Request too large');bufs.push(b);}return JSON.parse(Buffer.concat(bufs));}
+function publicApps(){return db.apps.map(a=>({...a,versions:Object.fromEntries(Object.entries(channelPlatforms).filter(([p])=>db.releases?.[channelKey(a.id,p)]).map(([p])=>[p,publicChannel(db.releases[channelKey(a.id,p)])])),apk:a.price===0&&a.status==='Available'&&a.apk?'/download/'+a.id:'',playStore:a.price===0?a.playStore:'',ios:a.price===0?a.ios:'',pc:a.price===0&&a.status==='Available'&&a.pc?'/download/'+a.id+'/pc':'',web:a.price===0?a.web:''}));}
+function validApp(a){let id=String(a.id||'').trim();if(!/^[a-z0-9][a-z0-9-]{0,79}$/.test(id))throw Error('Use a unique lowercase ID (letters, numbers, hyphens)');let name=String(a.name||'').trim();if(!name||name.length>100)throw Error('App name required');let price=a.price===null||a.price===undefined||a.price===''?null:Number(a.price);if(price!==null&&(!Number.isFinite(price)||price<0))throw Error('Invalid price');let platforms=(Array.isArray(a.platforms)?a.platforms:[]).filter(p=>['Android','iPhone','PC Software'].includes(p));if(!platforms.length)throw Error('Select a platform');let existing=db.apps.find(x=>x.id===id);let result={id,name,category:String(a.category||'Other').slice(0,80),description:String(a.description||'').slice(0,4000),initials:String(a.initials||name.slice(0,2)).slice(0,4),color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#1264d8',platforms,price,status:a.status==='Available'?'Available':'Coming soon',version:String(a.version||'').slice(0,50),downloads:existing?.downloads||0};for(let k of ['icon','apk','playStore','ios','pc','web','facebook','youtube'])result[k]=httpsURL(a[k]);return result;}
+function validUpdate(a){let code=Number(a.code),minimum=Number(a.minimum),version=String(a.version||'').trim();if(!version||!Number.isInteger(code)||code<1||!Number.isInteger(minimum)||minimum<1||minimum>code)throw Error('Invalid version/code/minimum');let apkUrl=httpsURL(a.apkUrl),force=a.force===true,tested=a.tested===true;if(force&&(!tested||!apkUrl))throw Error('Upload a tested APK link and confirm installation before enabling force update');return {version,code,minimum,apkUrl,message:String(a.message||'').slice(0,1000),force,tested};}
+const channelPlatforms={android:'Android',ios:'iPhone',windows:'PC Software'};
+function channelKey(id,platform){return id+':'+platform;}
+function publicChannel(r){const {tested,...pub}=r;return pub;}
+function publishRelease(b){
+ const app=db.apps.find(a=>a.id===b.id),platform=String(b.platform),key=channelKey(b.id,platform);
+ if(!app||!Object.hasOwn(channelPlatforms,platform)||!app.platforms.includes(channelPlatforms[platform]))throw Error('Select an existing app and supported platform');
+ const code=Number(b.code),minimum=Number(b.minimum),version=String(b.version||'').trim().slice(0,50),previous=db.releases?.[key];
+ if(!version||!Number.isSafeInteger(code)||code<1||!Number.isSafeInteger(minimum)||minimum<1||minimum>code)throw Error('Invalid version, code or minimum');
+ if(previous&&code<=previous.code)throw Error('Release code must increase');
+ if(previous&&minimum<previous.minimum)throw Error('Minimum code cannot decrease');
+ const force=b.force===true,tested=b.tested===true;
+ if(!tested)throw Error('Confirm this release has been tested');
+ const link=httpsURL(b.url),field=platform==='android'?(b.googlePlay===true?'playStore':'apk'):platform==='ios'?'ios':'pc';
+ if(app.price===0&&!link)throw Error('Free releases require a working HTTPS installer or store URL');
+ if(platform==='ios'&&link&&!['apps.apple.com','testflight.apple.com'].includes(new URL(link).hostname))throw Error('Use an official App Store or TestFlight URL for iPhone');
+ if(platform==='android'&&field==='playStore'&&link&&new URL(link).hostname!=='play.google.com')throw Error('Use a Google Play URL');
+ if(force&&(app.price!==0||!link||minimum===1))throw Error('Force update requires a free tested release with a higher minimum code');
+ const r={version,code,minimum,force,tested,message:String(b.message||'A new version is available.').slice(0,2000),publishedAt:new Date().toISOString()};
+ const updated={...app,version,status:'Available'};if(link)updated[field]=link;
+ if(platform==='android'&&link&&app.price===0){updated[field==='apk'?'playStore':'apk']='';}
+ save({...db,apps:db.apps.map(a=>a.id===app.id?updated:a),releases:{...db.releases,[key]:r}});return publicChannel(r);
+}
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=','base64');
+const template=fs.readFileSync(path.join(__dirname,'public/store.html'),'utf8');
+const admin=fs.readFileSync(path.join(__dirname,'public/admin.html'),'utf8');
+const server=http.createServer(async(req,res)=>{try{let u=new URL(req.url,'http://localhost'),p=u.pathname,m=req.method;
+if(['GET','HEAD'].includes(m)&&p==='/assets/ceylora-logo.webp')return out(res,200,m==='HEAD'?'':fs.readFileSync(path.join(__dirname,'public/ceylora-logo.webp')),'image/webp');
+if(m==='GET'&&p==='/health')return out(res,200,{ok:true,version:'17.0.0'});
+if(m==='GET'&&p==='/'){let ads=/^ca-pub-\d+$/.test(process.env.ADSENSE_CLIENT||'')?`<script async crossorigin="anonymous" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${process.env.ADSENSE_CLIENT}"></script>`:'';return out(res,200,template.replace('__CATALOG__',()=>htmlEsc(JSON.stringify(publicApps()))).replace('__LIVE__','true').replace('__ADS__',ads),'text/html; charset=utf-8');}
+if(m==='GET'&&p==='/admin')return out(res,200,admin,'text/html; charset=utf-8');
+if(m==='GET'&&p.startsWith('/api/updates/')){const [, , ,id,platform,...extra]=p.split('/');const app=db.apps.find(a=>a.id===id);if(extra.length||!app||!Object.hasOwn(channelPlatforms,platform)||!app.platforms.includes(channelPlatforms[platform]))return out(res,404,{error:'Unknown app or platform'});const installed=Number(u.searchParams.get('installed')||0);if(!Number.isSafeInteger(installed)||installed<0)return out(res,400,{error:'Invalid installed code'});const r=db.releases?.[channelKey(id,platform)];if(!r||app.status!=='Available')return out(res,200,{id,platform,published:false,updateAvailable:false,required:false});let updateUrl='/?cas=download&app='+encodeURIComponent(id);if(app.price===0){if(platform==='android')updateUrl=app.apk?'/download/'+id:app.playStore||updateUrl;if(platform==='windows'&&app.pc)updateUrl='/download/'+id+'/pc';if(platform==='ios'&&app.ios)updateUrl=app.ios;}return out(res,200,{id,platform,published:true,...publicChannel(r),updateAvailable:installed<r.code,required:r.force&&app.price===0&&installed<r.minimum,updateUrl});}
+if(m==='GET'&&p==='/api/apps')return out(res,200,publicApps());
+if(m==='GET'&&['/api/seth-naada-update','/seth-naada-update.json'].includes(p)){let {tested,...update}=db.update;return out(res,200,update);}
+if(['GET','HEAD'].includes(m)&&p==='/seth-naada-force-update-v8.png'){let a=db.update;if(!(a.force&&a.minimum>8&&a.tested&&a.apkUrl))return out(res,404,{error:'No force update'});return out(res,200,png,'image/png');}
+if(m==='GET'&&p.startsWith('/download/')){let [rawId,kind,...extra]=p.slice(10).split('/'),id=decodeURIComponent(rawId),a=db.apps.find(a=>a.id===id),key=kind==='pc'?'pc':'apk';if(extra.length||(kind&&kind!=='pc')||!a||a.price!==0||a.status!=='Available'||!a[key])return out(res,404,{error:'Download unavailable'});let link=httpsURL(a[key]);save({...db,apps:db.apps.map(x=>x.id===id?{...x,downloads:(x.downloads||0)+1}:x)});res.writeHead(302,{Location:link,'Cache-Control':'no-store'});return res.end();}
+if(m==='POST'&&p==='/api/admin/login'){if(adminPassword.length<12)return out(res,503,{error:'Set ADMIN_PASSWORD (at least 12 characters) on server'});let ip=req.socket.remoteAddress||'unknown',r=attempts.get(ip);if(!r||r.until<Date.now())r={n:0,until:Date.now()+600000};if(r.n>=10)return out(res,429,{error:'Too many attempts; retry later'});let body=await json(req),hash=x=>crypto.createHash('sha256').update(String(x)).digest();if(!crypto.timingSafeEqual(hash(body.password),hash(adminPassword))){r.n++;attempts.set(ip,r);return out(res,401,{error:'Incorrect password'});}attempts.delete(ip);for(let [t,exp] of sessions)if(exp<Date.now())sessions.delete(t);let token=crypto.randomBytes(32).toString('hex');sessions.set(token,Date.now()+8*3600000);res.setHeader('Set-Cookie',`cas_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${production?'; Secure':''}`);return out(res,200,{ok:true});}
+if(p.startsWith('/api/admin/')){let token=auth(req);if(!token)return out(res,401,{error:'Sign in first'});if(m==='GET'&&p==='/api/admin/data')return out(res,200,db);if(m==='POST'&&p==='/api/admin/logout'){sessions.delete(token);res.setHeader('Set-Cookie','cas_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return out(res,200,{ok:true});}if(m==='POST'&&p==='/api/admin/release')return out(res,200,{ok:true,release:publishRelease(await json(req))});if(m==='POST'&&p==='/api/admin/app'){let a=validApp(await json(req));save({...db,apps:[...db.apps.filter(x=>x.id!==a.id),a]});return out(res,200,{ok:true});}if(m==='POST'&&p==='/api/admin/delete'){let {id}=await json(req);save({...db,apps:db.apps.filter(a=>a.id!==id),releases:Object.fromEntries(Object.entries(db.releases||{}).filter(([k])=>!k.startsWith(id+':')))});return out(res,200,{ok:true});}if(m==='POST'&&p==='/api/admin/update'){save({...db,update:validUpdate(await json(req))});return out(res,200,{ok:true});}}
+return out(res,404,{error:'Not found'});
+}catch(e){return out(res,400,{error:e.message||'Request failed'});}});
+server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Ceylora Store listening'));
